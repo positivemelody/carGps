@@ -65,7 +65,7 @@
   const STYLE_ID = "streets-v4"; // Or streets-v2, hybrid, basic-v2, etc.
 
   const map = L.map("map").setView([30.0, 31.0], 5);
-  L.tileLayer(`https://api.maptiler.com/maps/streets-v2/{z}/{x}/{y}.png?key=${MAPTILER_KEY}`, {
+  L.tileLayer(`https://api.maptiler.com/maps/streets-v4/{z}/{x}/{y}.png?key=${MAPTILER_KEY}`, {
     tileSize: 512,
     zoomOffset: -1,
     maxZoom: 19,
