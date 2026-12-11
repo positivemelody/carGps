@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <title>Car Tracker</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -55,12 +56,13 @@
   const CONTROL_URL = BASE + "/control.json";
   const OFFLINE_MS  = 90000;  // Device writes status every 30 s; 90 s without one = offline
 
-  // MapTiler key (free account at cloud.maptiler.com)
+  // MapTiler settings
   const MAPTILER_KEY = "aKV3PZPxccXtMpVi9Sks";
+  const STYLE_ID     = "streets-v2";   // Custom style ID from MapTiler (or use "streets-v2")
 
   // ---------- Map ----------
   const map = L.map("map").setView([30.0, 31.0], 5);
-  L.tileLayer(`https://api.maptiler.com/maps/streets-v2/{z}/{x}/{y}.png?key=${MAPTILER_KEY}`, {
+  L.tileLayer(`https://api.maptiler.com/maps/${STYLE_ID}/{z}/{x}/{y}.png?key=${MAPTILER_KEY}`, {
     tileSize: 512,
     zoomOffset: -1,
     maxZoom: 19,
