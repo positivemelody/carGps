@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Car Tracker</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  html, body { margin: 0; height: 100%; font-family: Arial, sans-serif; }
+  body { display: flex; flex-direction: column; }
+  #map { flex: 1; min-height: 0; }
+  #panel {
+    padding: 10px 14px;
+    padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+    background: #fff;
+    box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.15);
+    font-size: 14px;
+  }
+  .muted { color: #666; font-size: 13px; margin: 3px 0; }
+  #info { margin: 6px 0; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+  button, .link {
+    padding: 10px; border: none; border-radius: 6px;
+    background: #1976d2; color: #fff; font-size: 14px;
+    text-align: center; text-decoration: none; cursor: pointer;
+  }
+  button.ok { background: #2e7d32; }
+  button.danger { background: #c62828; }
+</style>
+</head>
+<body>
+
+<div id="map"></div>
+
+<div id="panel">
+  <div id="connection" class="muted">Connecting...</div>
+  <div id="device" class="muted">Device: waiting for status</div>
+  <div id="info"></div>
+
+  <div class="grid">
+    <button id="centerBtn">Center on car</button>
+    <a id="gmaps" class="link" href="#" target="_blank" rel="noopener">Open in Google Maps</a>
+    <button id="gpsOnBtn" class="ok">GPS on</button>
+    <button id="gpsOffBtn" class="danger">GPS off</button>
+    <button id="sendBtn" style="grid-column: span 2;">Send now</button>
+  </div>
+
+  <div class="muted">Commands reach the device almost instantly while it is online.</div>
+</div>
+
+<script>
+  // ---------- Configuration ----------
+  const BASE        = "https://cargps-6ac16-default-rtdb.firebaseio.com/car";
+  const CONTROL_URL = BASE + "/control.json";
+  const OFFLINE_MS  = 90000;  // Device writes status every 30 s; 90 s without one = offline
+
+  // MapTiler key (free account at cloud.maptiler.com)
+  const MAPTILER_KEY = "aKV3PZPxccXtMpVi9Sks";
+
+  // ---------- Map ----------
+  const map = L.map("map").setView([30.0, 31.0], 5);
+  L.tileLayer(`https://api.maptiler.com/maps/streets-v2/{z}/{x}/{y}.png?key=${MAPTILER_KEY}`, {
+    tileSize: 512,
+    zoomOffset: -1,
+    maxZoom: 19,
+    attribution: '&copy; <a href="https://www.maptiler.com/copyright/">MapTiler</a> &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'
+  }).addTo(map);
+
+  const $ = id => document.getElementById(id);
+
+  let marker = null;
+  let firstFit = true;
+  let lastPos = null;
+  let lastStatusAt = 0;
+
+  // Latest state, filled by the live streams
+  const loc = {};
+  const st  = {};
+
+  // ---------- Apply a Firebase stream event to local state ----------
+  // Event data looks like: { path: "/", data: {...} } or { path: "/lat", data: 30.1 }
+  function applyEvent(state, type, path, data) {
+    const key = (path || "/").replace(/^\/+/, "");
+    if (key === "") {
+      if (type === "put") {
+        for (const k of Object.keys(state)) delete state[k];
+      }
+      if (data && typeof data === "object") Object.assign(state, data);
+    } else {
+      if (data === null) delete state[key];
+      else state[key] = data;
+    }
+  }
+
+  // ---------- Rendering ----------
+  function renderLocation() {
+    if (typeof loc.lat !== "number" || typeof loc.lng !== "number") {
+      $("info").textContent = "No location data yet";
+      return;
+    }
+
+    const pos = [loc.lat, loc.lng];
+    lastPos = pos;
+
+    const speed = typeof loc.speed === "number" ? loc.speed.toFixed(1) : "--";
+    const sats  = loc.sats ?? "--";
+
+    if (!marker) {
+      marker = L.marker(pos).addTo(map);
+    } else {
+      marker.setLatLng(pos);
+    }
+    marker.bindPopup(`Speed: ${speed} km/h<br>Satellites: ${sats}`);
+
+    if (firstFit) {
+      map.setView(pos, 16);
+      firstFit = false;
+    } else {
+      map.panTo(pos);
+    }
+
+    $("info").innerHTML =
+      `Lat: ${loc.lat.toFixed(6)} &nbsp; Lng: ${loc.lng.toFixed(6)}<br>` +
+      `Speed: ${speed} km/h &nbsp; Satellites: ${sats}`;
+
+    $("gmaps").href = `https://www.google.com/maps?q=${loc.lat},${loc.lng}`;
+  }
+
+  function renderStatus() {
+    lastStatusAt = Date.now();
+    $("device").textContent =
+      `GPS: ${st.gps ? "on" : "off"} | ` +
+      `Fix: ${st.fix ? "yes" : "no"} | Sats: ${st.sats ?? "--"}`;
+  }
+
+  // ---------- Live connections (Server-Sent Events) ----------
+  // EventSource keeps one connection open and reconnects automatically
+  function listen(name, state, onChange) {
+    const es = new EventSource(`${BASE}/${name}.json`);
+
+    const handle = type => e => {
+      const msg = JSON.parse(e.data);
+      applyEvent(state, type, msg.path, msg.data);
+      onChange();
+      $("connection").textContent = "Live: " + new Date().toLocaleTimeString();
+    };
+
+    es.addEventListener("put", handle("put"));
+    es.addEventListener("patch", handle("patch"));
+
+    es.onerror = () => {
+      $("connection").textContent = "Reconnecting...";
+    };
+
+    return es;
+  }
+
+  listen("location", loc, renderLocation);
+  listen("status", st, renderStatus);
+
+  // Mark the device offline if no status arrived recently
+  setInterval(() => {
+    if (lastStatusAt && Date.now() - lastStatusAt > OFFLINE_MS) {
+      $("device").textContent = "Device: not reporting (offline?)";
+    }
+  }, 10000);
+
+  // ---------- Send commands ----------
+  async function sendControl(patch, label) {
+    try {
+      const res = await fetch(CONTROL_URL, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch)
+      });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      $("connection").textContent = label + ": command sent";
+    } catch (err) {
+      $("connection").textContent = "Command failed: " + err.message;
+    }
+  }
+
+  // ---------- Buttons ----------
+  $("centerBtn").addEventListener("click", () => {
+    if (lastPos) {
+      map.setView(lastPos, 16);
+      marker.openPopup();
+    }
+  });
+
+  $("gpsOnBtn").addEventListener("click", () => sendControl({ gps: true }, "GPS on"));
+  $("gpsOffBtn").addEventListener("click", () => sendControl({ gps: false }, "GPS off"));
+  $("sendBtn").addEventListener("click", () => sendControl({ sendNow: true }, "Send now"));
+</script>
+
+</body>
+</html>
