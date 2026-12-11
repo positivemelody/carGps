@@ -62,12 +62,15 @@
 
   // ---------- Map ----------
   const map = L.map("map").setView([30.0, 31.0], 5);
-  L.tileLayer(`https://maptiler.com/${STYLE_ID}/{z}/{x}/{y}.png?key=${MAPTILER_KEY}`}`, {
+  const STYLE_ID = "streets-v4"; // Or streets-v2, hybrid, basic-v2, etc.
+
+L.tileLayer(`https://maptiler.com{STYLE_ID}/{z}/{x}/{y}.png?key=${MAPTILER_KEY}`, {
     tileSize: 512,
     zoomOffset: -1,
-    maxZoom: 19,
-    attribution: '&copy; <a href="https://www.maptiler.com/copyright/">MapTiler</a> &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'
-  }).addTo(map);
+    minZoom: 1,
+    attribution: '<a href="https://maptiler.com" target="_blank">&copy; MapTiler</a> <a href="https://openstreetmap.org" target="_blank">&copy; OpenStreetMap contributors</a>',
+    crossOrigin: true
+}).addTo(map);
 
   const $ = id => document.getElementById(id);
 
